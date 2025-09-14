@@ -18,11 +18,7 @@ try {
 }
 
 export default function VoiceRecording() {
-  const [recording, setRecording] = useState(null);
   const [sound, setSound] = useState(null);
-  const [isRecording, setIsRecording] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [recordingUri, setRecordingUri] = useState(null);
   const [transcription, setTranscription] = useState('');
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
@@ -75,81 +71,6 @@ export default function VoiceRecording() {
     }
   };
 
-  async function startRecording() {
-    try {
-      console.log('Requesting permissions..');
-      await Audio.requestPermissionsAsync();
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
-      });
-
-      console.log('Starting recording..');
-      const { recording } = await Audio.Recording.createAsync(
-        Audio.RecordingOptionsPresets.HIGH_QUALITY
-      );
-      setRecording(recording);
-      setIsRecording(true);
-      console.log('Recording started');
-    } catch (err) {
-      console.error('Failed to start recording', err);
-      Alert.alert('Error', 'Failed to start recording');
-    }
-  }
-
-  async function stopRecording() {
-    console.log('Stopping recording..');
-    setIsRecording(false);
-    setRecording(null);
-
-    if (recording) {
-      await recording.stopAndUnloadAsync();
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: false,
-      });
-      const uri = recording.getURI();
-      setRecordingUri(uri);
-      console.log('Recording stopped and stored at', uri);
-      
-       // Start transcription process
-       transcribeAudio(uri);
-    }
-  }
-
-  async function playRecording() {
-    if (recordingUri) {
-      try {
-        console.log('Loading Sound');
-        const { sound } = await Audio.Sound.createAsync({ uri: recordingUri });
-        setSound(sound);
-        setIsPlaying(true);
-
-        console.log('Playing Sound');
-        await sound.playAsync();
-        
-        sound.setOnPlaybackStatusUpdate((status) => {
-          if (status.didJustFinish) {
-            setIsPlaying(false);
-            sound.unloadAsync();
-            setSound(null);
-          }
-        });
-      } catch (error) {
-        console.error('Error playing sound:', error);
-        Alert.alert('Error', 'Failed to play recording');
-      }
-    }
-  }
-
-  async function stopPlaying() {
-    if (sound) {
-      await sound.stopAsync();
-      await sound.unloadAsync();
-      setSound(null);
-      setIsPlaying(false);
-    }
-  }
-
    const startSpeechRecognition = async () => {
      if (ExpoSpeechRecognitionModule && speechPermission) {
        try {
@@ -189,8 +110,7 @@ export default function VoiceRecording() {
      }
    };
 
-   const transcribeAudio = async (audioUri) => {
-     console.log('Starting transcription for:', audioUri);
+   const transcribeAudio = async () => {
      setIsTranscribing(true);
      setTranscription('');
 
@@ -218,21 +138,8 @@ export default function VoiceRecording() {
    };
 
    const retranscribe = () => {
-     if (recordingUri) {
       console.log('Re-transcribing...');
-       transcribeAudio(recordingUri);
-     }
-   };
-
-   const clearRecording = () => {
-     setRecordingUri(null);
-     setTranscription('');
-     setIsTranscribing(false);
-     if (sound) {
-       sound.unloadAsync();
-       setSound(null);
-     }
-     setIsPlaying(false);
+       transcribeAudio();
    };
 
   return (
@@ -240,69 +147,27 @@ export default function VoiceRecording() {
       <Text style={styles.title}>🎤 Voice Recording App</Text>
       
       <View style={styles.controlsContainer}>
-        {!isRecording ? (
-          <Pressable 
-            style={({ pressed }) => [styles.button, styles.recordButton, pressed && styles.pressed]}
-            onPress={startRecording}
-          >
-            <Text style={styles.buttonText}>🎤 Start Recording</Text>
-          </Pressable>
-        ) : (
-          <Pressable 
-            style={({ pressed }) => [styles.button, styles.stopButton, pressed && styles.pressed]}
-            onPress={stopRecording}
-          >
-            <Text style={styles.buttonText}>⏹ Stop Recording</Text>
-          </Pressable>
-        )}
+        <View style={styles.playbackContainer}> 
 
-        {recordingUri && (
-          <View style={styles.playbackContainer}>
-            <Text style={styles.successText}>✅ Recording saved!</Text>
-            
-            {!isPlaying ? (
+            {!recognizing ? (
               <Pressable 
-                style={({ pressed }) => [styles.button, styles.playButton, pressed && styles.pressed]}
-                onPress={playRecording}
+                style={({ pressed }) => [styles.button, styles.transcribeButton, pressed && styles.pressed]}
+                onPress={retranscribe}
+                disabled={isTranscribing && !recognizing}
               >
-                <Text style={styles.buttonText}>▶️ Play Recording</Text>
+                <Text style={styles.buttonText}>
+                  {isTranscribing && !recognizing ? '🤖 Transcribing...' : '🎤 Start Speech Recognition'}
+                </Text>
               </Pressable>
             ) : (
               <Pressable 
                 style={({ pressed }) => [styles.button, styles.stopButton, pressed && styles.pressed]}
-                onPress={stopPlaying}
+                onPress={stopSpeechRecognition}
               >
-                <Text style={styles.buttonText}>⏹ Stop Playing</Text>
+                <Text style={styles.buttonText}>🔴 Stop Recognition</Text>
               </Pressable>
             )}
-
-             {!recognizing ? (
-               <Pressable 
-                 style={({ pressed }) => [styles.button, styles.transcribeButton, pressed && styles.pressed]}
-                 onPress={retranscribe}
-                 disabled={isTranscribing && !recognizing}
-               >
-                 <Text style={styles.buttonText}>
-                   {isTranscribing && !recognizing ? '🤖 Transcribing...' : '🎤 Start Speech Recognition'}
-                 </Text>
-               </Pressable>
-             ) : (
-               <Pressable 
-                 style={({ pressed }) => [styles.button, styles.stopButton, pressed && styles.pressed]}
-                 onPress={stopSpeechRecognition}
-               >
-                 <Text style={styles.buttonText}>🔴 Stop Recognition</Text>
-               </Pressable>
-             )}
-
-             <Pressable 
-               style={({ pressed }) => [styles.button, styles.clearButton, pressed && styles.pressed]}
-               onPress={clearRecording}
-             >
-               <Text style={styles.buttonText}>🗑 Clear Recording</Text>
-             </Pressable>
-          </View>
-        )}
+        </View>
       </View>
 
        {/* Speech Recognition Status */}
