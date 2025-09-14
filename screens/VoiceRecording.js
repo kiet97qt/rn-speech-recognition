@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Alert, Pressable, Platform } from 'react-native';
 import { Audio } from 'expo-av';
 import { Colors } from '../constants/colors';
+import { BedrockService } from '../services/bedrock';
+import { AWS_CONFIG } from '../config/aws-config';
 
 // Official expo-speech-recognition import with fallback
 let ExpoSpeechRecognitionModule = null;
@@ -23,6 +25,13 @@ export default function VoiceRecording() {
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
   const [speechPermission, setSpeechPermission] = useState(false);
+  
+  // AWS Bedrock states
+  const [bedrockResult, setBedrockResult] = useState(null);
+  const [processingWithBedrock, setProcessingWithBedrock] = useState(false);
+  const [bedrockEnabled, setBedrockEnabled] = useState(false);
+  
+  const bedrockService = useRef(new BedrockService()).current;
 
   // Official expo-speech-recognition event listeners
   if (useSpeechRecognitionEvent) {
@@ -42,7 +51,13 @@ export default function VoiceRecording() {
     useSpeechRecognitionEvent("result", (event) => {
       console.log('Speech result:', event);
       if (event.results && event.results[0]) {
-        setTranscription(event.results[0].transcript);
+        const transcript = event.results[0].transcript;
+        setTranscription(transcript);
+        
+        // Process with Bedrock when we have final results
+        if (event.isFinal && transcript && bedrockEnabled) {
+          processWithBedrock(transcript);
+        }
       }
     });
 
@@ -56,7 +71,49 @@ export default function VoiceRecording() {
 
   useEffect(() => {
     checkSpeechPermissions();
+    initializeBedrockService();
   }, []);
+
+  const initializeBedrockService = () => {
+    if (AWS_CONFIG.accessKeyId && AWS_CONFIG.secretAccessKey) {
+      try {
+        bedrockService.initialize(AWS_CONFIG);
+        setBedrockEnabled(true);
+        console.log('✅ Bedrock service initialized from config.');
+      } catch (error) {
+        console.log('⚠️ Bedrock service initialization failed:', error.message);
+        setBedrockEnabled(false);
+      }
+    } else {
+      setBedrockEnabled(false);
+      console.log('⚠️ Bedrock service not initialized. AWS credentials missing in config.');
+    }
+  };
+
+  const processWithBedrock = async (text) => {
+    if (!bedrockEnabled) {
+      console.log('⚠️ Bedrock not enabled. Skipping AI processing.');
+      return;
+    }
+    
+    setProcessingWithBedrock(true);
+    setBedrockResult(null);
+    
+    try {
+      console.log('🧠 Sending transcription to Bedrock for processing...');
+      const result = await bedrockService.processTranscription(text);
+      setBedrockResult(result);
+      console.log('✅ Bedrock processing complete:', result);
+    } catch (error) {
+      console.error('❌ Bedrock processing failed:', error);
+      setBedrockResult({ 
+        error: error.message,
+        raw_response: `Failed to process with Bedrock: ${error.message}`
+      });
+    } finally {
+      setProcessingWithBedrock(false);
+    }
+  };
 
   const checkSpeechPermissions = async () => {
     if (ExpoSpeechRecognitionModule) {
@@ -134,6 +191,11 @@ export default function VoiceRecording() {
        const randomTranscription = mockTranscriptions[Math.floor(Math.random() * mockTranscriptions.length)];
        setTranscription(randomTranscription);
        setIsTranscribing(false);
+       
+       // Also process with Bedrock in demo mode
+       if (bedrockEnabled) {
+         processWithBedrock(randomTranscription);
+       }
      }, 2000);
    };
 
@@ -144,7 +206,19 @@ export default function VoiceRecording() {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>🎤 Voice Recording App</Text>
+      <Text style={styles.title}>🎤 Speech to Text + AI</Text>
+      
+      {/* AWS Bedrock Status */}
+      <View style={styles.bedrockStatusContainer}>
+        <Text style={styles.bedrockStatusText}>
+          🤖 AWS Bedrock AI: {bedrockEnabled ? '✅ Enabled' : '❌ Disabled'}
+        </Text>
+        {!bedrockEnabled && (
+          <Text style={styles.credentialsNote}>
+            💡 Set AWS credentials in config/aws-config.js to enable AI processing
+          </Text>
+        )}
+      </View>
       
       <View style={styles.controlsContainer}>
         <View style={styles.playbackContainer}> 
@@ -194,6 +268,26 @@ export default function VoiceRecording() {
                💡 Real speech recognition requires Development Build. This is a demo simulation.
              </Text>
            )}
+         </View>
+       )}
+
+       {/* Bedrock Processing Status */}
+       {processingWithBedrock && (
+         <View style={styles.bedrockProcessingContainer}>
+           <Text style={styles.bedrockProcessingText}>🧠 AI Processing with Claude 3...</Text>
+         </View>
+       )}
+
+       {/* Bedrock AI Results */}
+       {bedrockResult && (
+         <View style={styles.bedrockResultContainer}>
+           <Text style={styles.bedrockResultTitle}>🧠 Claude 3 AI Analysis:</Text>
+           <Text style={styles.bedrockResultText}>
+             {bedrockResult.error ? 
+               `❌ Error: ${bedrockResult.error}` : 
+               JSON.stringify(bedrockResult, null, 2)
+             }
+           </Text>
          </View>
        )}
     </View>
@@ -318,5 +412,64 @@ const styles = StyleSheet.create({
      fontSize: 14,
      color: '#2ed573',
      fontStyle: 'italic',
+   },
+   // AWS Bedrock Styles
+   bedrockStatusContainer: {
+     backgroundColor: 'rgba(52, 152, 219, 0.1)',
+     padding: 15,
+     marginBottom: 20,
+     borderRadius: 10,
+     borderWidth: 1,
+     borderColor: '#3498db',
+     alignItems: 'center',
+   },
+   bedrockStatusText: {
+     fontSize: 16,
+     fontWeight: 'bold',
+     color: '#3498db',
+     textAlign: 'center',
+     marginBottom: 5,
+   },
+   credentialsNote: {
+     fontSize: 12,
+     color: '#7fb3d3',
+     textAlign: 'center',
+     fontStyle: 'italic',
+   },
+   bedrockProcessingContainer: {
+     backgroundColor: 'rgba(255, 193, 7, 0.1)',
+     padding: 15,
+     marginTop: 15,
+     borderRadius: 10,
+     borderWidth: 1,
+     borderColor: '#ffc107',
+     alignItems: 'center',
+   },
+   bedrockProcessingText: {
+     fontSize: 14,
+     fontWeight: 'bold',
+     color: '#856404',
+     textAlign: 'center',
+   },
+   bedrockResultContainer: {
+     backgroundColor: 'rgba(46, 213, 115, 0.1)',
+     padding: 15,
+     marginTop: 15,
+     borderRadius: 10,
+     borderWidth: 1,
+     borderColor: '#2ed573',
+     width: '100%',
+   },
+   bedrockResultTitle: {
+     fontSize: 16,
+     fontWeight: 'bold',
+     color: '#2ed573',
+     marginBottom: 10,
+   },
+   bedrockResultText: {
+     fontSize: 12,
+     color: '#2ed573',
+     lineHeight: 18,
+     fontFamily: 'monospace', // For better JSON display
    },
  });
