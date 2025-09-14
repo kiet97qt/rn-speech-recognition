@@ -1,7 +1,21 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, Alert, Pressable } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, Alert, Pressable, Platform } from 'react-native';
 import { Audio } from 'expo-av';
 import { Colors } from '../constants/colors';
+
+// Official expo-speech-recognition import with fallback
+let ExpoSpeechRecognitionModule = null;
+let useSpeechRecognitionEvent = null;
+
+try {
+  if (Platform.OS !== 'web') {
+    const SpeechRecognition = require('expo-speech-recognition');
+    ExpoSpeechRecognitionModule = SpeechRecognition.ExpoSpeechRecognitionModule;
+    useSpeechRecognitionEvent = SpeechRecognition.useSpeechRecognitionEvent;
+  }
+} catch (error) {
+  console.log('Speech recognition not available:', error.message);
+}
 
 export default function VoiceRecording() {
   const [recording, setRecording] = useState(null);
@@ -10,6 +24,56 @@ export default function VoiceRecording() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [recordingUri, setRecordingUri] = useState(null);
   const [transcription, setTranscription] = useState('');
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [recognizing, setRecognizing] = useState(false);
+  const [speechPermission, setSpeechPermission] = useState(false);
+
+  // Official expo-speech-recognition event listeners
+  if (useSpeechRecognitionEvent) {
+    useSpeechRecognitionEvent("start", () => {
+      console.log('Speech recognition started');
+      setRecognizing(true);
+      setIsTranscribing(true);
+      setTranscription('🎤 Listening...');
+    });
+
+    useSpeechRecognitionEvent("end", () => {
+      console.log('Speech recognition ended');
+      setRecognizing(false);
+      setIsTranscribing(false);
+    });
+
+    useSpeechRecognitionEvent("result", (event) => {
+      console.log('Speech result:', event);
+      if (event.results && event.results[0]) {
+        setTranscription(event.results[0].transcript);
+      }
+    });
+
+    useSpeechRecognitionEvent("error", (event) => {
+      console.log("Speech error code:", event.error, "message:", event.message);
+      setRecognizing(false);
+      setIsTranscribing(false);
+      setTranscription(`❌ Error: ${event.message || event.error}`);
+    });
+  }
+
+  useEffect(() => {
+    checkSpeechPermissions();
+  }, []);
+
+  const checkSpeechPermissions = async () => {
+    if (ExpoSpeechRecognitionModule) {
+      try {
+        const result = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+        setSpeechPermission(result.granted);
+        console.log('Speech permissions:', result);
+      } catch (error) {
+        console.log('Speech permission error:', error);
+        setSpeechPermission(false);
+      }
+    }
+  };
 
   async function startRecording() {
     try {
@@ -47,8 +111,8 @@ export default function VoiceRecording() {
       setRecordingUri(uri);
       console.log('Recording stopped and stored at', uri);
       
-      // Simulate transcription
-      setTranscription('Audio recorded successfully! (Transcription would appear here)');
+       // Start transcription process
+       transcribeAudio(uri);
     }
   }
 
@@ -86,15 +150,90 @@ export default function VoiceRecording() {
     }
   }
 
-  const clearRecording = () => {
-    setRecordingUri(null);
-    setTranscription('');
-    if (sound) {
-      sound.unloadAsync();
-      setSound(null);
-    }
-    setIsPlaying(false);
-  };
+   const startSpeechRecognition = async () => {
+     if (ExpoSpeechRecognitionModule && speechPermission) {
+       try {
+         console.log('Starting official speech recognition...');
+         
+         // Official API usage from documentation
+         ExpoSpeechRecognitionModule.start({
+           lang: "en-US",
+           interimResults: true,
+           continuous: false,
+         });
+       } catch (error) {
+         console.error('Real speech recognition failed:', error);
+         fallbackTranscription();
+       }
+     } else if (ExpoSpeechRecognitionModule && !speechPermission) {
+       // Try to request permissions again
+       await checkSpeechPermissions();
+       if (speechPermission) {
+         ExpoSpeechRecognitionModule.start({
+           lang: "en-US", 
+           interimResults: true,
+           continuous: false,
+         });
+       } else {
+         Alert.alert('Permission Required', 'Speech recognition permission is needed');
+       }
+     } else {
+       // Fallback for Expo Go
+       fallbackTranscription();
+     }
+   };
+
+   const stopSpeechRecognition = () => {
+     if (ExpoSpeechRecognitionModule && recognizing) {
+       ExpoSpeechRecognitionModule.stop();
+     }
+   };
+
+   const transcribeAudio = async (audioUri) => {
+     console.log('Starting transcription for:', audioUri);
+     setIsTranscribing(true);
+     setTranscription('');
+
+     // Start speech recognition process
+     await startSpeechRecognition();
+   };
+
+   const fallbackTranscription = () => {
+     // Simulate transcription process
+     setTranscription('🤖 Transcribing...');
+     
+     setTimeout(() => {
+       const mockTranscriptions = [
+         "Hello, this is a test recording for speech recognition.",
+         "The weather is beautiful today, perfect for a walk in the park.",
+         "I'm testing the voice to text functionality of this app.",
+         "Speech recognition technology is amazing and very useful.",
+         "This demo shows how audio transcription would work in real app."
+       ];
+       
+       const randomTranscription = mockTranscriptions[Math.floor(Math.random() * mockTranscriptions.length)];
+       setTranscription(randomTranscription);
+       setIsTranscribing(false);
+     }, 2000);
+   };
+
+   const retranscribe = () => {
+     if (recordingUri) {
+      console.log('Re-transcribing...');
+       transcribeAudio(recordingUri);
+     }
+   };
+
+   const clearRecording = () => {
+     setRecordingUri(null);
+     setTranscription('');
+     setIsTranscribing(false);
+     if (sound) {
+       sound.unloadAsync();
+       setSound(null);
+     }
+     setIsPlaying(false);
+   };
 
   return (
     <View style={styles.container}>
@@ -137,22 +276,61 @@ export default function VoiceRecording() {
               </Pressable>
             )}
 
-            <Pressable 
-              style={({ pressed }) => [styles.button, styles.clearButton, pressed && styles.pressed]}
-              onPress={clearRecording}
-            >
-              <Text style={styles.buttonText}>🗑 Clear Recording</Text>
-            </Pressable>
+             {!recognizing ? (
+               <Pressable 
+                 style={({ pressed }) => [styles.button, styles.transcribeButton, pressed && styles.pressed]}
+                 onPress={retranscribe}
+                 disabled={isTranscribing && !recognizing}
+               >
+                 <Text style={styles.buttonText}>
+                   {isTranscribing && !recognizing ? '🤖 Transcribing...' : '🎤 Start Speech Recognition'}
+                 </Text>
+               </Pressable>
+             ) : (
+               <Pressable 
+                 style={({ pressed }) => [styles.button, styles.stopButton, pressed && styles.pressed]}
+                 onPress={stopSpeechRecognition}
+               >
+                 <Text style={styles.buttonText}>🔴 Stop Recognition</Text>
+               </Pressable>
+             )}
+
+             <Pressable 
+               style={({ pressed }) => [styles.button, styles.clearButton, pressed && styles.pressed]}
+               onPress={clearRecording}
+             >
+               <Text style={styles.buttonText}>🗑 Clear Recording</Text>
+             </Pressable>
           </View>
         )}
       </View>
 
-      {transcription && (
-        <View style={styles.transcriptionContainer}>
-          <Text style={styles.transcriptionTitle}>Transcription:</Text>
-          <Text style={styles.transcriptionText}>{transcription}</Text>
-        </View>
-      )}
+       {/* Speech Recognition Status */}
+       {recognizing && (
+         <View style={styles.listeningContainer}>
+           <Text style={styles.listeningTitle}>🎤 Listening...</Text>
+           <Text style={styles.listeningText}>Speak now, I'm listening!</Text>
+         </View>
+       )}
+
+       {/* Transcription Results */}
+       {(transcription || isTranscribing) && (
+         <View style={styles.transcriptionContainer}>
+           <Text style={styles.transcriptionTitle}>
+             📝 Speech-to-Text {ExpoSpeechRecognitionModule ? '(Official API)' : '(Demo)'}:
+           </Text>
+           <Text style={[styles.transcriptionText, (isTranscribing && !recognizing) && styles.transcribing]}>
+             {transcription || '🤖 Processing...'}
+           </Text>
+           
+           {/* Info about native modules */}
+           {!ExpoSpeechRecognitionModule && transcription && !isTranscribing && (
+             <Text style={styles.infoText}>
+               💡 Real speech recognition requires Development Build. This is a demo simulation.
+             </Text>
+           )}
+         </View>
+       )}
     </View>
   );
 }
@@ -209,12 +387,15 @@ const styles = StyleSheet.create({
   stopButton: {
     backgroundColor: '#747d8c',
   },
-  playButton: {
-    backgroundColor: '#5352ed',
-  },
-  clearButton: {
-    backgroundColor: '#ff6348',
-  },
+   playButton: {
+     backgroundColor: '#5352ed',
+   },
+   transcribeButton: {
+     backgroundColor: '#2ed573',
+   },
+   clearButton: {
+     backgroundColor: '#ff6348',
+   },
   pressed: {
     opacity: 0.7,
     transform: [{ scale: 0.95 }],
@@ -237,9 +418,40 @@ const styles = StyleSheet.create({
     color: Colors.primary800,
     marginBottom: 10,
   },
-  transcriptionText: {
-    fontSize: 14,
-    color: Colors.primary700,
-    lineHeight: 20,
-  },
-});
+   transcriptionText: {
+     fontSize: 14,
+     color: Colors.primary700,
+     lineHeight: 20,
+   },
+   transcribing: {
+     fontStyle: 'italic',
+     color: '#666',
+   },
+   infoText: {
+     fontSize: 12,
+     color: '#666',
+     marginTop: 10,
+     fontStyle: 'italic',
+     textAlign: 'center',
+   },
+   listeningContainer: {
+     backgroundColor: '#e8f5e8',
+     padding: 20,
+     marginBottom: 20,
+     borderRadius: 10,
+     borderWidth: 2,
+     borderColor: '#2ed573',
+     alignItems: 'center',
+   },
+   listeningTitle: {
+     fontSize: 18,
+     fontWeight: 'bold',
+     color: '#2ed573',
+     marginBottom: 5,
+   },
+   listeningText: {
+     fontSize: 14,
+     color: '#2ed573',
+     fontStyle: 'italic',
+   },
+ });

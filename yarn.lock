@@ -2165,9 +2165,9 @@ destroy@1.2.0:
   integrity sha512-2sJGJTaXIIaR1w4iJSNoN0hnMY7Gpc/n8D4qSCJw8QqFWXf7cuAgnEHxBpweaVcPevC2l3KpjYCx3NypQQgaJg==
 
 detect-libc@^2.0.3:
-  version "2.0.4"
-  resolved "https://registry.yarnpkg.com/detect-libc/-/detect-libc-2.0.4.tgz#f04715b8ba815e53b4d8109655b6508a6865a7e8"
-  integrity sha512-3UDv+G9CsCKO1WKMGw9fwq/SWJYbI0c5Y7LU1AXYoDdbhE2AHQ6N6Nb34sG8Fj7T5APy8qXDCKuuIHd1BR0tVA==
+  version "2.1.0"
+  resolved "https://registry.yarnpkg.com/detect-libc/-/detect-libc-2.1.0.tgz#3ca811f60a7b504b0480e5008adacc660b0b8c4f"
+  integrity sha512-vEtk+OcP7VBRtQZ1EJ3bdgzSfBjgnEalLTp5zjJrS+2Z1w2KZly4SBdac/WDU3hhsNAZ9E8SC96ME4Ey8MZ7cg==
 
 dotenv-expand@~11.0.6:
   version "11.0.7"
@@ -2341,6 +2341,11 @@ expo-modules-core@3.0.15:
   integrity sha512-vGI7osd0/IjprldD08k4bckWSu7ID4HhZNP68l/UtilONQ8XZig8mWJd/Fm7i7KGvE3HyuF+HOXE9l671no42Q==
   dependencies:
     invariant "^2.2.4"
+
+expo-speech-recognition@^2.1.2:
+  version "2.1.2"
+  resolved "https://registry.yarnpkg.com/expo-speech-recognition/-/expo-speech-recognition-2.1.2.tgz#690a5d40f93b1fc4c5451402e8fff218d84b70c4"
+  integrity sha512-wMXdcUeUfN3cz9C5nNMNY8KRjWKufIerTwv6800rbhSWVhOTlL8IjZjUBLnHNP3qYEMzyoC8zLuhq8X6a+GG6A==
 
 expo-status-bar@~3.0.8:
   version "3.0.8"
